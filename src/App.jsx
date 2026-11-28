@@ -1,51 +1,37 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import DemoApp from './DemoApp';
+import CalendarBoard from './CalendarBoard';
 import {
   Calendar, Clock, CheckCircle2, XCircle, FileText, UserCheck, Bell, PlusCircle,
-  Users, ChevronRight, Upload, Check, X, AlertCircle, BarChart3, LogOut,
-  Sparkles, Layers, ArrowRight,
+  Upload, Check, X, AlertCircle, BarChart3, LogOut, Layers, ArrowRight,
 } from 'lucide-react';
 import { supabase, configured } from './supabase';
 
 const fr = (d) => new Date(d).toLocaleDateString('fr-FR');
-const frt = (d) => new Date(d).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const calcDays = (s, e) => {
-  if (!s || !e) return 0;
-  const diff = new Date(e) - new Date(s);
-  return diff < 0 ? 0 : Math.ceil(diff / 864e5) + 1;
+  if (!s || !e || e < s) return 0;
+  const start = new Date(`${s}T12:00:00`);
+  const end = new Date(`${e}T12:00:00`);
+  let total = 0;
+  for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+    if (date.getDay() !== 0 && date.getDay() !== 6) total += 1;
+  }
+  return total;
 };
 const days = (r) => calcDays(r.date_debut, r.date_fin);
 const input = 'w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors';
 const label = 'block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2';
 const card = 'bg-slate-800/80 rounded-2xl border border-slate-700/60';
-const ROLE_LABEL = { agent: 'Agent', manager: 'Manager N+1', rh: 'Direction RH' };
-
-function stepsOf(r) {
-  const rej = r.rejete_etape;
-  return [
-    { role: 'Soumission Agent', status: 'completed', date: frt(r.created_at) },
-    {
-      role: 'Validation Manager N+1',
-      status: r.manager_visa_at ? 'completed' : rej === 'manager' ? 'rejected' : 'pending',
-      date: r.manager_visa_at ? frt(r.manager_visa_at) : 'En cours',
-      note: rej === 'manager' ? r.motif_rejet : null,
-    },
-    {
-      role: 'Validation Direction RH',
-      status: r.rh_visa_at ? 'completed' : rej === 'rh' ? 'rejected'
-        : r.manager_visa_at ? 'pending' : rej === 'manager' ? 'cancelled' : 'upcoming',
-      date: r.rh_visa_at ? frt(r.rh_visa_at) : '-',
-      note: rej === 'rh' ? r.motif_rejet : null,
-    },
-  ];
-}
-const stepLabel = (r) => (r.statut === 'valide' ? 'Terminé' : r.statut === 'rejete' ? 'Refusé' : r.etape === 'rh' ? 'Direction RH' : 'Manager N+1');
+const ROLE_LABEL = { agent: 'Employé', manager: 'Manager', rh: 'RH' };
 
 function Badge({ r, long }) {
   if (r.statut === 'valide')
-    return <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1"><Check className="w-3 h-3" /> {long ? 'Demande Validée' : 'Validé'}</span>;
+    return <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1"><Check className="w-3 h-3" /> {long ? 'Demande validée' : 'Validée'}</span>;
   if (r.statut === 'rejete')
     return <span className="bg-rose-500/10 text-rose-400 border border-rose-500/20 text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1"><X className="w-3 h-3" /> {long ? 'Demande Rejetée' : 'Rejeté'}</span>;
-  return <span className="bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1"><Clock className="w-3 h-3" /> En attente ({stepLabel(r)})</span>;
+  if (r.statut === 'annule')
+    return <span className="bg-slate-500/10 text-slate-400 border border-slate-500/20 text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1"><X className="w-3 h-3" /> Annulé</span>;
+  return <span className="bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs px-2.5 py-1 rounded-full font-medium inline-flex items-center gap-1"><Clock className="w-3 h-3" /> En attente</span>;
 }
 
 function Toast({ toast }) {
@@ -61,33 +47,37 @@ function Toast({ toast }) {
 function Logo() {
   return (
     <div className="flex items-center gap-3">
-      <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+      <div className="login-brand-mark w-10 h-10 rounded-xl bg-gradient-to-tr from-slate-900 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-900/25">
         <Layers className="w-6 h-6 text-white" />
       </div>
       <div>
-        <span className="font-bold text-lg text-white tracking-wide block leading-tight">Demat<span className="text-indigo-400">RH</span></span>
-        <span className="text-xs text-slate-400 block">Dématérialisation des Congés & Permissions</span>
+        <span className="font-bold text-lg text-white tracking-wide block leading-tight">DIGI<span className="text-blue-400">RH</span></span>
+        <span className="text-xs text-slate-400 block">Gestion des congés & autorisations</span>
       </div>
     </div>
   );
 }
 
 // ---------------- Connexion / Inscription ----------------
-function Login() {
+function Login({ onDemo }) {
   const [signup, setSignup] = useState(false);
-  const [f, setF] = useState({ nom: '', service: '', email: '', password: '' });
+  const [forgot, setForgot] = useState(false);
+  const [f, setF] = useState({ prenom: '', nom: '', email: '', password: '', consent: false });
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
     setMsg(''); setBusy(true);
-    const { error } = signup
-      ? await supabase.auth.signUp({ email: f.email.trim(), password: f.password, options: { data: { nom: f.nom.trim(), service: f.service.trim() } } })
-      : await supabase.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
+    const result = forgot
+      ? await supabase.auth.resetPasswordForEmail(f.email.trim(), { redirectTo: window.location.origin })
+      : signup
+        ? await supabase.auth.signUp({ email: f.email.trim(), password: f.password, options: { data: { prenom: f.prenom.trim(), nom: f.nom.trim(), consentement: f.consent } } })
+        : await supabase.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
     setBusy(false);
-    if (error) setMsg(error.message);
-    else if (signup) setMsg('Compte créé. Si la confirmation email est activée, vérifie ta boîte mail.');
+    if (result.error) setMsg(result.error.message);
+    else if (forgot) setMsg('Si un compte correspond à cette adresse, un lien de réinitialisation va être envoyé.');
+    else if (signup) setMsg('Compte créé. Vous pouvez vous connecter immédiatement.');
   };
 
   return (
@@ -95,22 +85,66 @@ function Login() {
       <div className={`${card} w-full max-w-md p-8 space-y-6`}>
         <Logo />
         <form onSubmit={submit} className="space-y-4">
-          <h2 className="text-lg font-bold text-white">{signup ? 'Créer un compte' : 'Connexion'}</h2>
-          {signup && (
-            <>
-              <div><label className={label}>Nom complet</label><input className={input} value={f.nom} onChange={(e) => setF({ ...f, nom: e.target.value })} required /></div>
-              <div><label className={label}>Service</label><input className={input} value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} placeholder="Ex : Informatique" /></div>
-            </>
-          )}
+          <div>
+            <h2 className="text-lg font-bold text-white">{forgot ? 'Réinitialiser le mot de passe' : signup ? 'Créer mon compte agent' : 'Connexion'}</h2>
+            {forgot && <p className="text-xs text-slate-400 mt-1">Un lien sécurisé sera envoyé à votre adresse.</p>}
+          </div>
+          {signup && <>
+            <div><label className={label}>Prénom <span className="text-rose-400">*</span></label><input autoComplete="given-name" className={input} value={f.prenom} onChange={(e) => setF({ ...f, prenom: e.target.value })} required /></div>
+            <div><label className={label}>Nom <span className="text-rose-400">*</span></label><input autoComplete="family-name" className={input} value={f.nom} onChange={(e) => setF({ ...f, nom: e.target.value })} required /></div>
+          </>}
           <div><label className={label}>Email</label><input type="email" className={input} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></div>
-          <div><label className={label}>Mot de passe</label><input type="password" minLength={6} className={input} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></div>
+          {!forgot && <div><label className={label}>Mot de passe</label><input type="password" minLength={6} className={input} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></div>}
+          {signup && <label className="flex items-start gap-2 text-xs leading-relaxed text-slate-300"><input type="checkbox" className="mt-0.5 accent-indigo-500" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} required /><span>J'accepte que mes données servent seulement à gérer mes demandes. Seuls mon Manager et le RH peuvent les voir. <span className="text-rose-400">*</span></span></label>}
           {msg && <p className="text-xs text-amber-400">{msg}</p>}
           <button disabled={busy} className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm shadow-lg shadow-indigo-600/30 disabled:opacity-60">
-            {busy ? '...' : signup ? 'Créer mon compte' : 'Se connecter'}
+            {busy ? '...' : forgot ? 'Envoyer le lien' : signup ? 'Créer mon compte' : 'Se connecter'}
           </button>
-          <button type="button" onClick={() => { setSignup(!signup); setMsg(''); }} className="w-full text-xs text-indigo-400 hover:text-indigo-300">
-            {signup ? 'Déjà un compte ? Se connecter' : "Pas de compte ? S'inscrire"}
-          </button>
+          {forgot
+            ? <button type="button" onClick={() => { setForgot(false); setMsg(''); }} className="w-full text-xs text-indigo-400 hover:text-indigo-300">Retour à la connexion</button>
+            : <>
+              {!signup && <button type="button" onClick={() => { setForgot(true); setMsg(''); }} className="w-full text-xs text-indigo-400 hover:text-indigo-300">Mot de passe oublié ?</button>}
+              <button type="button" onClick={() => { setSignup(!signup); setMsg(''); }} className="w-full text-xs text-indigo-400 hover:text-indigo-300">
+                {signup ? 'Déjà un compte ? Se connecter' : "Pas de compte ? S'inscrire"}
+              </button>
+              <button type="button" onClick={onDemo} className="w-full py-3 rounded-xl border border-slate-600 text-slate-200 hover:bg-slate-700/60 font-medium text-sm">
+                Explorer la démonstration
+              </button>
+            </>}
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function PasswordRecovery({ onComplete }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setMsg('');
+    if (password.length < 6) return setMsg('Le mot de passe doit contenir au moins 6 caractères.');
+    if (password !== confirmation) return setMsg('Les deux mots de passe ne correspondent pas.');
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (error) setMsg(error.message);
+    else onComplete();
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+      <div className={`${card} w-full max-w-md p-8 space-y-6`}>
+        <Logo />
+        <form onSubmit={submit} className="space-y-4">
+          <div><h2 className="text-lg font-bold text-white">Choisir un nouveau mot de passe</h2><p className="text-xs text-slate-400 mt-1">Saisissez votre nouveau mot de passe deux fois.</p></div>
+          <div><label className={label}>Nouveau mot de passe</label><input type="password" autoComplete="new-password" minLength={6} className={input} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
+          <div><label className={label}>Confirmer le mot de passe</label><input type="password" autoComplete="new-password" minLength={6} className={input} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></div>
+          {msg && <p className="text-xs text-amber-400">{msg}</p>}
+          <button disabled={busy} className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm disabled:opacity-60">{busy ? 'Enregistrement...' : 'Enregistrer le mot de passe'}</button>
         </form>
       </div>
     </div>
@@ -121,14 +155,18 @@ function Login() {
 function Main({ session }) {
   const uid = session.user.id;
   const [profile, setProfile] = useState(null);
+  const [agents, setAgents] = useState([]);
+  const [balanceDrafts, setBalanceDrafts] = useState({});
+  const [savingBalanceId, setSavingBalanceId] = useState(null);
   const [requests, setRequests] = useState([]);
   const [types, setTypes] = useState([]);
   const [planning, setPlanning] = useState([]);
   const [tab, setTab] = useState('dashboard');
+  const [requestFilters, setRequestFilters] = useState({ type: '', agent: '', status: '' });
   const [notifOpen, setNotifOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ type_id: '', startDate: '', endDate: '', reason: '', file: null });
+  const [form, setForm] = useState({ type_id: '', startDate: '', endDate: '', startTime: '', endTime: '', file: null });
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -138,14 +176,31 @@ function Main({ session }) {
   const load = useCallback(async () => {
     const [p, r, t, pl] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).single(),
-      supabase.from('leave_requests').select('*, agent:profiles(nom,service), type:leave_types(libelle)').order('created_at', { ascending: false }),
+      supabase.from('leave_requests').select('id,agent_id,type_id,date_debut,date_fin,heure_debut,heure_fin,justificatif_path,statut,etape,manager_visa_at,rh_visa_at,rejete_etape,created_at,agent:profiles(prenom,nom,service,email),type:leave_types(libelle)').order('created_at', { ascending: false }),
       supabase.from('leave_types').select('*').order('id'),
       supabase.rpc('get_planning'),
     ]);
     if (p.data) setProfile(p.data);
     if (r.data) setRequests(r.data);
-    if (t.data) { setTypes(t.data); setForm((f) => (f.type_id ? f : { ...f, type_id: t.data[0]?.id ?? '' })); }
+    if (t.data) {
+      const available = t.data.filter((type) => /^(congé annuel|permission|maladie|maternité|paternité|télétravail)$/i.test(type.libelle));
+      setTypes(available);
+      setForm((f) => (f.type_id ? f : { ...f, type_id: available[0]?.id ?? '' }));
+    }
     if (pl.data) setPlanning(pl.data);
+    if (p.data?.role === 'rh') {
+      const team = await supabase.from('profiles').select('id,prenom,nom,service,role,solde_conges,solde_permissions,conges_consomme,permissions_consomme').in('role', ['agent', 'manager']).order('nom');
+      if (team.data) {
+        setAgents(team.data);
+        setBalanceDrafts(Object.fromEntries(team.data.map((agent) => [agent.id, {
+          conges: String(agent.solde_conges ?? 0), permissions: String(agent.solde_permissions ?? 0),
+        }])));
+      }
+      if (team.error) showToast(team.error.message, 'error');
+    } else {
+      setAgents([]);
+      setBalanceDrafts({});
+    }
     const err = p.error || r.error || t.error;
     if (err) showToast(err.message, 'error');
   }, [uid]);
@@ -158,7 +213,11 @@ function Main({ session }) {
   const isAgent = role === 'agent';
   const mine = requests.filter((r) => r.agent_id === uid);
   const toValidate = requests.filter((r) => r.statut === 'en_attente' && r.agent_id !== uid &&
-    ((role === 'manager' && r.etape === 'manager') || (role === 'rh' && r.etape === 'rh')));
+    (role === 'rh' || (role === 'manager' && r.etape === 'manager')));
+  const filteredRequests = requests.filter((request) =>
+    (!requestFilters.type || String(request.type_id) === requestFilters.type)
+    && (!requestFilters.agent || request.agent_id === requestFilters.agent)
+    && (!requestFilters.status || request.statut === requestFilters.status));
   const notifs = [
     ...mine.filter((r) => r.statut !== 'en_attente').slice(0, 3).map((r) => ({
       title: r.statut === 'valide' ? 'Demande approuvée' : 'Demande rejetée',
@@ -167,12 +226,20 @@ function Main({ session }) {
     })),
     ...(toValidate.length ? [{ title: 'À valider', text: `${toValidate.length} demande(s) attendent votre décision.`, color: 'text-amber-300' }] : []),
   ];
+  const allowedTypes = types.filter((type) => /^(congé annuel|permission|maladie|maternité|paternité|télétravail)$/i.test(type.libelle));
+  const selectedType = allowedTypes.find((type) => String(type.id) === String(form.type_id));
+  const selectedTypeName = selectedType?.libelle?.toLowerCase() ?? '';
+  const isPermission = selectedTypeName === 'permission';
+  const proofRequired = selectedType?.justificatif_obligatoire || /^(maladie|maternité|paternité)$/.test(selectedTypeName);
 
   const create = async (e) => {
     e.preventDefault();
-    const n = calcDays(form.startDate, form.endDate);
-    if (!form.startDate || !form.endDate || !form.reason.trim()) return showToast('Veuillez remplir tous les champs obligatoires', 'error');
-    if (n <= 0) return showToast('La date de fin doit être postérieure à la date de début', 'error');
+    const endDate = isPermission ? form.startDate : form.endDate;
+    const n = calcDays(form.startDate, endDate);
+    if (!form.startDate || (!isPermission && !form.endDate)) return showToast('Veuillez choisir les dates obligatoires.', 'error');
+    if (!isPermission && n <= 0) return showToast('La date de fin doit être postérieure à la date de début.', 'error');
+    if (isPermission && (!form.startTime || !form.endTime || form.endTime <= form.startTime)) return showToast('Vérifiez les heures de début et de fin.', 'error');
+    if (proofRequired && !form.file) return showToast('Un justificatif est obligatoire pour ce type de demande.', 'error');
     if (form.file && form.file.size > 5 * 1024 * 1024) return showToast('Fichier trop lourd (5 Mo max)', 'error');
     setBusy(true);
     let path = null;
@@ -183,12 +250,13 @@ function Main({ session }) {
     }
     const { error } = await supabase.from('leave_requests').insert({
       agent_id: uid, type_id: Number(form.type_id), date_debut: form.startDate,
-      date_fin: form.endDate, motif: form.reason.trim(), justificatif_path: path,
+      date_fin: endDate, heure_debut: isPermission ? form.startTime : null,
+      heure_fin: isPermission ? form.endTime : null, justificatif_path: path,
     });
     setBusy(false);
     if (error) return showToast(error.message, 'error');
     showToast('Votre demande a été soumise avec succès !');
-    setForm({ type_id: types[0]?.id ?? '', startDate: '', endDate: '', reason: '', file: null });
+    setForm({ type_id: allowedTypes[0]?.id ?? '', startDate: '', endDate: '', startTime: '', endTime: '', file: null });
     await load();
     setTab('demandes');
   };
@@ -199,14 +267,46 @@ function Main({ session }) {
     showToast(okMsg);
     load();
   };
-  const approve = (r) => update(r.id,
-    r.etape === 'manager' ? { manager_visa_at: new Date().toISOString(), etape: 'rh' }
-      : { rh_visa_at: new Date().toISOString(), etape: 'termine', statut: 'valide' },
-    'Demande approuvée avec succès !');
-  const reject = (r) => {
-    const motif = prompt('Motif du rejet :');
-    if (motif === null) return;
-    update(r.id, { statut: 'rejete', rejete_etape: r.etape, etape: 'termine', motif_rejet: motif || 'Non spécifié' }, 'Demande rejetée.');
+  const approve = (r) => update(r.id, {
+    statut: 'valide', etape: 'termine',
+    ...(role === 'manager' ? { manager_visa_at: new Date().toISOString() } : { rh_visa_at: new Date().toISOString() }),
+  }, 'Demande validée.');
+  const reject = (r) => update(r.id, { statut: 'rejete', rejete_etape: role, etape: 'termine' }, 'Demande refusée.');
+  const exportRequests = () => {
+    const rows = [['Employé', 'Type', 'Date de début', 'Date de fin', 'Statut'], ...filteredRequests.map((request) => [
+      `${request.agent?.prenom || ''} ${request.agent?.nom || ''}`.trim(),
+      request.type?.libelle || '', request.date_debut, request.date_fin,
+      { en_attente: 'En attente', valide: 'Validée', rejete: 'Refusée', annule: 'Annulée' }[request.statut] || request.statut,
+    ])];
+    const csv = `\uFEFF${rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';')).join('\r\n')}`;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.download = 'demandes-digirh.csv';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  const saveAgentBalance = async (agent) => {
+    const draft = balanceDrafts[agent.id] || {};
+    const conges = Number(draft.conges);
+    const permissions = Number(draft.permissions);
+    if (draft.conges === '' || draft.permissions === '' || !Number.isFinite(conges) || conges < 0 || !Number.isFinite(permissions) || permissions < 0) {
+      return showToast('Les soldes doivent être des nombres positifs ou nuls.', 'error');
+    }
+    setSavingBalanceId(agent.id);
+    const { error } = await supabase.from('profiles').update({
+      solde_conges: conges,
+      solde_permissions: permissions,
+    }).eq('id', agent.id);
+    setSavingBalanceId(null);
+    if (error) return showToast(error.message, 'error');
+    setAgents((current) => current.map((item) => item.id === agent.id
+      ? { ...item, solde_conges: conges, solde_permissions: permissions }
+      : item));
+    showToast(`Soldes de ${agent.nom} mis à jour.`);
+  };
+  const cancel = (r) => {
+    if (!window.confirm('Annuler cette demande ?')) return;
+    update(r.id, { statut: 'annule', etape: 'termine' }, 'Demande annulée.');
   };
   const openFile = async (path) => {
     const { data, error } = await supabase.storage.from('justificatifs').createSignedUrl(path, 60);
@@ -219,7 +319,29 @@ function Main({ session }) {
       <div className="flex items-center gap-3"><Icon className="w-5 h-5" />{text}</div>{extra}
     </button>
   );
-  const initials = profile.nom.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase();
+  const displayName = profile.prenom ? `${profile.prenom} ${profile.nom}` : profile.nom;
+  const initials = displayName.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase();
+  const startRequest = (name) => {
+    const type = allowedTypes.find((item) => item.libelle.toLowerCase() === name.toLowerCase());
+    setForm({ type_id: type?.id ?? '', startDate: '', endDate: '', startTime: '', endTime: '', file: null });
+    setTab('nouvelle');
+  };
+  const teamEvents = planning.map((item, index) => ({
+    id: `${item.nom}-${item.date_debut}-${index}`,
+    start: item.date_debut,
+    end: item.date_fin,
+    title: /maladie/i.test(item.libelle) ? 'Absence' : item.libelle,
+    person: item.nom,
+  }));
+  const pendingByStatus = [
+    { label: 'En attente', count: requests.filter((request) => request.statut === 'en_attente').length, color: 'bg-amber-400' },
+    { label: 'Validées', count: requests.filter((request) => request.statut === 'valide').length, color: 'bg-emerald-500' },
+    { label: 'Refusées', count: requests.filter((request) => request.statut === 'rejete').length, color: 'bg-rose-500' },
+  ];
+  const weekEnd = new Date();
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  const weekEndIso = `${weekEnd.getFullYear()}-${String(weekEnd.getMonth() + 1).padStart(2, '0')}-${String(weekEnd.getDate()).padStart(2, '0')}`;
+  const thisWeekAbsences = planning.filter((item) => item.date_debut <= weekEndIso);
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
@@ -252,7 +374,7 @@ function Main({ session }) {
             <div className="flex items-center gap-3 pl-3 border-l border-slate-700">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 flex items-center justify-center text-white font-bold text-sm">{initials}</div>
               <div className="hidden sm:block text-left">
-                <div className="text-sm font-medium text-white leading-tight">{profile.nom}</div>
+                <div className="text-sm font-medium text-white leading-tight">{displayName}</div>
                 <div className="text-xs text-indigo-400">{ROLE_LABEL[role]}{profile.service ? ` • ${profile.service}` : ''}</div>
               </div>
               <button onClick={() => supabase.auth.signOut()} className="p-2 rounded-xl text-slate-300 hover:bg-slate-700/60" title="Déconnexion"><LogOut className="w-5 h-5" /></button>
@@ -264,18 +386,10 @@ function Main({ session }) {
       <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row gap-8">
         <aside className="w-full md:w-64 shrink-0">
           <nav className="space-y-2 md:sticky md:top-24">
-            {navBtn('dashboard', BarChart3, 'Tableau de Bord')}
-            {navBtn('nouvelle', PlusCircle, 'Nouvelle Demande')}
-            {navBtn('demandes', FileText, isAgent ? 'Mes Demandes' : 'Toutes les Demandes',
-              <span className="bg-slate-700 text-xs px-2 py-0.5 rounded-full font-mono text-slate-300">{requests.length}</span>)}
-            {!isAgent && navBtn('validation', UserCheck, 'Espace Validation',
-              toValidate.length > 0 && <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs px-2 py-0.5 rounded-full font-bold">{toValidate.length}</span>,
-              'bg-purple-600 shadow-purple-600/30')}
-            {navBtn('planning', Calendar, 'Planning Absences')}
-            <div className="mt-8 p-4 bg-gradient-to-br from-indigo-900/40 to-slate-800 border border-indigo-500/20 rounded-2xl text-xs space-y-2">
-              <div className="flex items-center gap-2 text-indigo-400 font-semibold"><Sparkles className="w-4 h-4" />Circuit de validation</div>
-              <p className="text-slate-400 leading-relaxed">Agent → Manager N+1 → Direction RH.</p>
-            </div>
+            {navBtn('dashboard', BarChart3, 'Accueil')}
+            {navBtn('nouvelle', PlusCircle, 'Nouvelle demande')}
+            {navBtn('demandes', isAgent ? FileText : UserCheck, isAgent ? 'Mes demandes' : role === 'rh' ? 'Demandes RH' : 'Validation',
+              <span className="bg-slate-700 text-xs px-2 py-0.5 rounded-full font-mono text-slate-300">{isAgent ? mine.length : toValidate.length}</span>)}
           </nav>
         </aside>
 
@@ -283,13 +397,39 @@ function Main({ session }) {
           {tab === 'dashboard' && (
             <div className="space-y-6">
               <div className="bg-gradient-to-r from-slate-800 via-slate-800 to-indigo-950/60 p-6 rounded-2xl border border-slate-700/70">
-                <h1 className="text-2xl font-bold text-white mb-1">Bonjour, {profile.nom} 👋</h1>
+                <h1 className="text-2xl font-bold text-white mb-1">Bonjour, {profile.prenom || profile.nom.split(' ')[0]} 👋</h1>
                 <p className="text-slate-400 text-sm">{isAgent ? "Consultez le solde de vos congés et l'état d'avancement de vos demandes." : "Supervisez les demandes d'absences et gérez les validations."}</p>
               </div>
+              {isAgent && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button onClick={() => startRequest('Congé annuel')} className="rounded-xl bg-indigo-600 hover:bg-indigo-500 px-4 py-3 text-left text-sm font-semibold text-white">Nouveau congé</button>
+                <button onClick={() => startRequest('Permission')} className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 py-3 text-left text-sm font-semibold text-white">Nouvelle permission</button>
+                <button onClick={() => startRequest('Maladie')} className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-4 py-3 text-left text-sm font-semibold text-white">Déclarer une absence</button>
+              </div>}
+              {role === 'manager' && <div className={`${card} p-5`}>
+                <h2 className="text-sm font-semibold text-white mb-4">{role === 'manager' ? 'Demandes de mon équipe par statut' : 'Demandes par statut'}</h2>
+                {pendingByStatus.map((item) => <div key={item.label} className="grid grid-cols-[90px_1fr_32px] items-center gap-3 mb-3 text-xs text-slate-300">
+                  <span>{item.label}</span><div className="h-2 overflow-hidden rounded-full bg-slate-700"><div className={`${item.color} h-full`} style={{ width: `${requests.length ? Math.max(4, item.count / requests.length * 100) : 0}%` }} /></div><strong>{item.count}</strong>
+                </div>)}
+              </div>}
+              {role === 'rh' && <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[
+                  ['Congés par mois', Array.from({ length: 6 }, (_, index) => {
+                    const month = new Date();
+                    month.setMonth(month.getMonth() - (5 - index));
+                    const count = requests.filter((request) => {
+                      const date = new Date(request.created_at);
+                      return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth() && request.statut === 'valide';
+                    }).length;
+                    return [new Intl.DateTimeFormat('fr-FR', { month: 'short' }).format(month), count];
+                  })],
+                  ['Demandes par type', allowedTypes.map((type) => [type.libelle, requests.filter((request) => String(request.type_id) === String(type.id)).length])],
+                  ['Demandes par statut', pendingByStatus.map((item) => [item.label, item.count])],
+                ].map(([title, values]) => <div key={title} className={`${card} p-4`}><h2 className="text-xs font-semibold text-white mb-3">{title}</h2><div className="flex items-end gap-2 h-16">{values.map(([itemLabel, value], index) => <div key={index} className="flex min-w-0 flex-1 flex-col items-center justify-end h-full"><div className="w-full max-w-8 rounded-t bg-indigo-500/80" style={{ height: `${Math.min(44, Math.max(4, Number(value) * 10))}px` }} /><span className="mt-1 w-full truncate text-center text-[8px] text-slate-400">{itemLabel}</span></div>)}</div></div>)}
+              </div>}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  ['Solde Congés Payés', profile.solde_conges, 'Jours', 'text-white', Calendar, 'bg-indigo-500/10 text-indigo-400'],
-                  ['Permissions Restantes', profile.solde_permissions, 'Jours', 'text-white', Clock, 'bg-teal-500/10 text-teal-400'],
+                  ['Congés payés restants', profile.solde_conges, `${profile.conges_consomme ?? 0} jour(s) consommé(s)`, 'text-white', Calendar, 'bg-indigo-500/10 text-indigo-400'],
+                  ['Permissions restantes', profile.solde_permissions, `${profile.permissions_consomme ?? 0} jour(s) consommé(s)`, 'text-white', Clock, 'bg-teal-500/10 text-teal-400'],
                   ['Mes Demandes en Attente', mine.filter((r) => r.statut === 'en_attente').length, '', 'text-amber-400', Clock, 'bg-amber-500/10 text-amber-400'],
                   ['Mes Demandes Validées', mine.filter((r) => r.statut === 'valide').length, '', 'text-emerald-400', CheckCircle2, 'bg-emerald-500/10 text-emerald-400'],
                 ].map(([t, v, u, c, Icon, ic]) => (
@@ -299,23 +439,33 @@ function Main({ session }) {
                       <div className={`p-2 rounded-xl ${ic}`}><Icon className="w-5 h-5" /></div>
                     </div>
                     <div className={`text-3xl font-bold ${c}`}>{v} <span className="text-sm font-normal text-slate-400">{u}</span></div>
+                    {(t === 'Congés payés restants' || t === 'Permissions restantes') && <div className="text-xs text-slate-400 mt-1">{u}</div>}
                   </div>
                 ))}
               </div>
+              {isAgent && <div className={`${card} p-5`}>
+                <h2 className="text-sm font-semibold text-white mb-3">Congés pris et restants</h2>
+                <div className="h-3 rounded-full bg-slate-700 overflow-hidden"><div className="h-full bg-indigo-500" style={{ width: `${Math.min(100, (Number(profile.conges_consomme || 0) / Math.max(1, Number(profile.conges_consomme || 0) + Number(profile.solde_conges || 0))) * 100)}%` }} /></div>
+                <div className="mt-2 flex justify-between text-xs text-slate-400"><span>{profile.conges_consomme || 0} pris</span><span>{profile.solde_conges || 0} restants</span></div>
+              </div>}
+              {role !== 'agent' && <div className={`${card} p-4`}><h2 className="text-sm font-semibold text-white mb-3">{role === 'rh' ? 'Absences de l’entreprise' : 'Absences de l’équipe'}</h2>
+                <CalendarBoard events={teamEvents} filterable={role === 'rh'} />
+                <div className="mt-4 space-y-2">{thisWeekAbsences.map((item, index) => <div key={`${item.nom}-${item.date_debut}-${index}`} className="flex justify-between gap-3 border-t border-slate-700/60 pt-2 text-xs"><span>{item.nom} · {/maladie/i.test(item.libelle) ? 'Absence' : item.libelle}</span><span className="text-slate-400">{fr(item.date_debut)}</span></div>)}</div>
+              </div>}
               <div className={`${card} p-6`}>
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-semibold text-white text-base">Aperçu Récent des Demandes</h3>
                   <button onClick={() => setTab('demandes')} className="text-xs text-indigo-400 hover:text-indigo-300 font-medium flex items-center gap-1">Voir tout <ArrowRight className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="space-y-3">
-                  {requests.length === 0 && <p className="text-xs text-slate-400">Aucune demande pour le moment.</p>}
-                  {requests.slice(0, 3).map((r) => (
+                  {(isAgent ? mine : requests).length === 0 && <p className="text-xs text-slate-400">Aucune demande pour le moment.</p>}
+                  {(isAgent ? mine : requests).slice(0, 3).map((r) => (
                     <div key={r.id} className="p-3.5 bg-slate-900/60 rounded-xl border border-slate-700/40 flex items-center justify-between gap-4">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300 font-semibold text-xs shrink-0">{days(r)}j</div>
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-white truncate">{r.type?.libelle}</div>
-                          <div className="text-xs text-slate-400">Du {fr(r.date_debut)} au {fr(r.date_fin)} • par <span className="text-slate-300">{r.agent?.nom}</span></div>
+                          <div className="text-xs text-slate-400">Du {fr(r.date_debut)} au {fr(r.date_fin)} • par <span className="text-slate-300">{r.agent?.prenom} {r.agent?.nom}</span></div>
                         </div>
                       </div>
                       <Badge r={r} />
@@ -331,49 +481,42 @@ function Main({ session }) {
               <div className={`${card} p-6 sm:p-8 shadow-lg`}>
                 <div className="border-b border-slate-700/60 pb-4 mb-6">
                   <h2 className="text-xl font-bold text-white flex items-center gap-2"><PlusCircle className="w-6 h-6 text-indigo-400" />Nouvelle demande</h2>
-                  <p className="text-xs text-slate-400 mt-1">Votre responsable N+1 sera sollicité en premier.</p>
                 </div>
                 <form onSubmit={create} className="space-y-5">
                   <div>
-                    <label className={label}>Type de congé / absence *</label>
-                    <select className={input} value={form.type_id} onChange={(e) => setForm({ ...form, type_id: e.target.value })}>
-                      {types.map((t) => <option key={t.id} value={t.id}>{t.libelle}</option>)}
+                    <label className={label}>Type de demande <span className="text-rose-400">*</span></label>
+                    <select className={input} value={form.type_id} onChange={(e) => setForm({ ...form, type_id: e.target.value, startDate: '', endDate: '', startTime: '', endTime: '', file: null })} required>
+                      {allowedTypes.map((t) => <option key={t.id} value={t.id}>{t.libelle}</option>)}
                     </select>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div><label className={label}>Date de début *</label><input type="date" className={input} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required /></div>
-                    <div><label className={label}>Date de fin (inclus) *</label><input type="date" className={input} value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required /></div>
+                    <div><label className={label}>{isPermission ? 'Date' : 'Date de début'} <span className="text-rose-400">*</span></label><input type="date" className={input} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required /></div>
+                    {!isPermission && <div><label className={label}>Date de fin <span className="text-rose-400">*</span></label><input type="date" min={form.startDate || undefined} className={input} value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required /></div>}
                   </div>
-                  {form.startDate && form.endDate && (
+                  {isPermission && <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label className={label}>Heure de début <span className="text-rose-400">*</span></label><input type="time" className={input} value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} required /></div>
+                    <div><label className={label}>Heure de fin <span className="text-rose-400">*</span></label><input type="time" className={input} value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} required /></div>
+                  </div>}
+                  {!isPermission && form.startDate && form.endDate && (
                     <div className="p-3 bg-indigo-950/40 border border-indigo-500/30 rounded-xl flex items-center justify-between text-xs">
                       <span className="text-slate-300">Durée calculée :</span>
                       <span className="font-bold text-indigo-300 text-sm">{calcDays(form.startDate, form.endDate)} jour(s)</span>
                     </div>
                   )}
-                  <div>
-                    <label className={label}>Motif / Explication *</label>
-                    <textarea rows={3} className={input} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Précisez la raison de votre absence..." required />
-                  </div>
-                  <div>
-                    <label className={label}>Justificatif (optionnel)</label>
+                  {proofRequired && <div>
+                    <label className={label}>Pièce justificative <span className="text-rose-400">*</span></label>
                     <div className="border-2 border-dashed border-slate-700 hover:border-indigo-500/50 rounded-2xl p-4 text-center bg-slate-900/40">
-                      <input type="file" id="file-upload" className="hidden" onChange={(e) => setForm({ ...form, file: e.target.files[0] || null })} />
+                      <input type="file" id="file-upload" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-required="true" className="hidden" onChange={(e) => setForm({ ...form, file: e.target.files[0] || null })} />
                       <label htmlFor="file-upload" className="cursor-pointer flex flex-col items-center gap-2">
                         <Upload className="w-6 h-6 text-slate-400" />
-                        <span className="text-xs text-slate-300 font-medium">{form.file ? form.file.name : 'Cliquez pour joindre un document (PDF, JPG)'}</span>
+                        <span className="text-xs text-slate-300 font-medium">{form.file ? form.file.name : 'Cliquez pour joindre un justificatif (PDF, JPG, PNG)'}</span>
                         <span className="text-[10px] text-slate-500">Taille max : 5 Mo</span>
                       </label>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-slate-900 rounded-xl border border-slate-700/50 text-xs">
-                    <div className="flex items-center gap-2 text-slate-300"><UserCheck className="w-4 h-4 text-indigo-400" />Manager N+1</div>
-                    <ChevronRight className="w-4 h-4 text-slate-600" />
-                    <div className="flex items-center gap-2 text-slate-300"><Users className="w-4 h-4 text-purple-400" />Direction RH</div>
-                  </div>
-                  <div className="flex justify-end gap-3 pt-4 border-t border-slate-700/60">
-                    <button type="button" onClick={() => setTab('dashboard')} className="px-5 py-2.5 rounded-xl border border-slate-700 text-xs font-medium text-slate-300 hover:bg-slate-700">Annuler</button>
+                  </div>}
+                  <div className="flex justify-end pt-4 border-t border-slate-700/60">
                     <button disabled={busy} className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-lg shadow-indigo-600/30 flex items-center gap-2 disabled:opacity-60">
-                      <PlusCircle className="w-4 h-4" />{busy ? 'Envoi...' : 'Soumettre la Demande'}
+                      <PlusCircle className="w-4 h-4" />{busy ? 'Envoi...' : 'Envoyer'}
                     </button>
                   </div>
                 </form>
@@ -387,48 +530,41 @@ function Main({ session }) {
                 <h2 className="text-xl font-bold text-white">{isAgent ? "Mes Demandes d'Absence" : 'Registre des Demandes'}</h2>
                 <p className="text-xs text-slate-400">Suivez le traitement et consultez l'historique complet.</p>
               </div>
-              {requests.length === 0 && <p className="text-sm text-slate-400">Aucune demande.</p>}
+              {!isAgent && <div className="flex flex-wrap gap-3">
+                <select aria-label="Filtrer par type" className={`${input} w-auto`} value={requestFilters.type} onChange={(event) => setRequestFilters({ ...requestFilters, type: event.target.value })}><option value="">Tous les types</option>{allowedTypes.map((type) => <option key={type.id} value={type.id}>{type.libelle}</option>)}</select>
+                {role === 'rh' && <select aria-label="Filtrer par employé" className={`${input} w-auto`} value={requestFilters.agent} onChange={(event) => setRequestFilters({ ...requestFilters, agent: event.target.value })}><option value="">Tous les employés</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.prenom} {agent.nom}</option>)}</select>}
+                <select aria-label="Filtrer par statut" className={`${input} w-auto`} value={requestFilters.status} onChange={(event) => setRequestFilters({ ...requestFilters, status: event.target.value })}><option value="">Tous les statuts</option><option value="en_attente">En attente</option><option value="valide">Validée</option><option value="rejete">Refusée</option></select>
+                {role === 'rh' && <button onClick={exportRequests} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Exporter en Excel</button>}
+              </div>}
+              {filteredRequests.length === 0 && <p className="text-sm text-slate-400">Aucune demande.</p>}
               <div className="space-y-4">
-                {requests.map((r) => (
+                {filteredRequests.map((r) => (
                   <div key={r.id} className={`${card} p-5 space-y-4`}>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-700/50">
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="font-mono text-xs px-2.5 py-1 bg-slate-900 text-indigo-400 rounded-lg border border-slate-700">REQ-{String(r.id).padStart(4, '0')}</span>
                         <h3 className="font-bold text-white text-base">{r.type?.libelle}</h3>
-                        <span className="text-xs text-slate-400">• Par <strong>{r.agent?.nom}</strong></span>
+                        <span className="text-xs text-slate-400">• Par <strong>{r.agent?.prenom} {r.agent?.nom}</strong></span>
                       </div>
-                      <Badge r={r} long />
+                      <div className="flex items-center gap-2">
+                        <Badge r={r} long />
+                        {r.agent_id === uid && r.statut === 'en_attente' && (
+                          <button onClick={() => cancel(r)} className="px-3 py-1 rounded-full border border-rose-500/30 text-rose-300 hover:bg-rose-500/10 text-xs font-medium">Annuler</button>
+                        )}
+                      </div>
                     </div>
+                    {!isAgent && r.statut === 'en_attente' && toValidate.some((request) => request.id === r.id) && <div className="flex justify-end gap-2">
+                      <button onClick={() => reject(r)} className="px-4 py-2 rounded-xl border border-rose-500/30 text-rose-300 text-xs font-semibold">Refuser</button>
+                      <button onClick={() => approve(r)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold">Valider</button>
+                    </div>}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-slate-300">
-                      <div><span className="text-slate-500 block">Période :</span><span className="font-medium text-slate-200">Du {fr(r.date_debut)} au {fr(r.date_fin)} ({days(r)} jour(s))</span></div>
-                      <div><span className="text-slate-500 block">Motif :</span><span className="font-medium text-slate-200">{r.motif}</span></div>
+                      <div><span className="text-slate-500 block">Période :</span><span className="font-medium text-slate-200">{r.heure_debut ? `${fr(r.date_debut)} · ${r.heure_debut.slice(0, 5)}–${r.heure_fin.slice(0, 5)}` : `Du ${fr(r.date_debut)} au ${fr(r.date_fin)} (${days(r)} jour(s) ouvrés)`}</span></div>
                       <div>
                         <span className="text-slate-500 block">Justificatif :</span>
-                        {r.justificatif_path
+                        {r.justificatif_path && !isAgent
                           ? <button onClick={() => openFile(r.justificatif_path)} className="text-indigo-400 hover:underline flex items-center gap-1 font-medium"><FileText className="w-3.5 h-3.5" />Ouvrir le fichier</button>
-                          : <span className="text-slate-500 italic">Aucun fichier</span>}
+                          : <span className="text-slate-500 italic">{isAgent ? 'Confidentiel' : 'Aucun fichier'}</span>}
                       </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {stepsOf(r).map((s, i) => (
-                        <div key={i} className={`p-2.5 rounded-xl border text-xs flex items-center gap-2.5 ${
-                          s.status === 'completed' ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-300'
-                          : s.status === 'pending' ? 'bg-amber-950/20 border-amber-500/30 text-amber-300'
-                          : s.status === 'rejected' ? 'bg-rose-950/20 border-rose-500/30 text-rose-300'
-                          : 'bg-slate-900/40 border-slate-800 text-slate-500'}`}>
-                          <div className="shrink-0">
-                            {s.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-                            {s.status === 'pending' && <Clock className="w-4 h-4 text-amber-400 animate-pulse" />}
-                            {s.status === 'rejected' && <XCircle className="w-4 h-4 text-rose-400" />}
-                            {(s.status === 'upcoming' || s.status === 'cancelled') && <div className="w-4 h-4 rounded-full border border-slate-600" />}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold truncate">{s.role}</div>
-                            <div className="text-[10px] opacity-75">{s.date}</div>
-                            {s.note && <div className="text-[10px] text-rose-300 italic mt-0.5">Motif : "{s.note}"</div>}
-                          </div>
-                        </div>
-                      ))}
                     </div>
                   </div>
                 ))}
@@ -460,17 +596,16 @@ function Main({ session }) {
                             <div className="text-xs text-slate-400">{r.agent?.service || '—'} • Soumis le {fr(r.created_at)}</div>
                           </div>
                         </div>
-                        <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 text-xs px-3 py-1 rounded-full font-medium">Avis {stepLabel(r)} requis</span>
+                        <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 text-xs px-3 py-1 rounded-full font-medium">À traiter</span>
                       </div>
                       <div className="bg-slate-900/60 p-4 rounded-xl space-y-2 text-xs">
                         <div className="flex justify-between"><span className="text-slate-400">Type :</span><span className="font-semibold text-white">{r.type?.libelle}</span></div>
                         <div className="flex justify-between"><span className="text-slate-400">Période :</span><span className="font-semibold text-indigo-300">Du {fr(r.date_debut)} au {fr(r.date_fin)} ({days(r)} jours)</span></div>
-                        <div className="flex justify-between gap-4"><span className="text-slate-400">Motif :</span><span className="text-slate-200 font-medium text-right">{r.motif}</span></div>
                         {r.justificatif_path && <button onClick={() => openFile(r.justificatif_path)} className="text-indigo-400 hover:underline flex items-center gap-1 font-medium"><FileText className="w-3.5 h-3.5" />Voir le justificatif</button>}
                       </div>
                       <div className="flex justify-end gap-3 pt-2">
                         <button onClick={() => reject(r)} className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5"><X className="w-4 h-4" />Rejeter la demande</button>
-                        <button onClick={() => approve(r)} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-emerald-600/30 flex items-center gap-1.5"><Check className="w-4 h-4" />Valider & Approuver</button>
+                        <button onClick={() => approve(r)} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-emerald-600/30 flex items-center gap-1.5"><Check className="w-4 h-4" />Valider</button>
                       </div>
                     </div>
                   ))}
@@ -485,15 +620,51 @@ function Main({ session }) {
                 <h2 className="text-xl font-bold text-white">Planning des Absences</h2>
                 <p className="text-xs text-slate-400">Absences validées à venir {role === 'rh' ? "dans toute l'entreprise" : 'dans votre service'}.</p>
               </div>
-              <div className={`${card} p-6 space-y-3 text-xs`}>
-                {planning.length === 0 && <p className="text-slate-400">Aucune absence validée à venir.</p>}
-                {planning.map((p, i) => (
-                  <div key={i} className="p-3 bg-slate-900/60 rounded-xl border border-slate-700/40 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <div className="flex items-center gap-3"><div className="w-2.5 h-2.5 rounded-full bg-emerald-400" /><span className="font-semibold text-white">{p.nom}</span></div>
-                    <span className="text-slate-400">{fr(p.date_debut)} → {fr(p.date_fin)} ({p.libelle})</span>
-                  </div>
-                ))}
+              <CalendarBoard events={planning.map((item, index) => ({
+                id: `${item.nom}-${item.date_debut}-${index}`,
+                start: item.date_debut,
+                end: item.date_fin,
+                title: item.libelle,
+                person: item.nom,
+              }))} />
+            </div>
+          )}
+
+          {tab === 'soldes' && role === 'rh' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-xl font-bold text-white">Soldes des agents</h2>
+                <p className="text-xs text-slate-400">Attribuez et ajustez les jours disponibles pour chaque agent.</p>
               </div>
+              {agents.length === 0 ? <p className="text-sm text-slate-400">Aucun agent inscrit.</p> : (
+                <div className="space-y-3">
+                  {agents.map((agent) => {
+                    const draft = balanceDrafts[agent.id] || { conges: '', permissions: '' };
+                    return (
+                      <div key={agent.id} className={`${card} p-4 sm:p-5`}>
+                        <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-white text-sm">{agent.nom}</div>
+                            <div className="text-xs text-slate-400 mt-1">{agent.service || 'Service non renseigné'}</div>
+                            <div className="text-xs text-slate-400 mt-1">Consommés : {agent.conges_consomme ?? 0} j de congés · {agent.permissions_consomme ?? 0} j de permissions</div>
+                          </div>
+                          <label className="text-xs text-slate-400 flex items-center gap-2">Congés payés
+                            <input type="number" min="0" step="1" className={`${input} w-24`} value={draft.conges} onChange={(event) => setBalanceDrafts((current) => ({ ...current, [agent.id]: { ...draft, conges: event.target.value } }))} />
+                            <span>jours</span>
+                          </label>
+                          <label className="text-xs text-slate-400 flex items-center gap-2">Permissions
+                            <input type="number" min="0" step="1" className={`${input} w-24`} value={draft.permissions} onChange={(event) => setBalanceDrafts((current) => ({ ...current, [agent.id]: { ...draft, permissions: event.target.value } }))} />
+                            <span>jours</span>
+                          </label>
+                          <button onClick={() => saveAgentBalance(agent)} disabled={savingBalanceId === agent.id} className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-60">
+                            {savingBalanceId === agent.id ? 'Enregistrement...' : 'Enregistrer'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -504,15 +675,21 @@ function Main({ session }) {
 
 export default function App() {
   const [session, setSession] = useState(undefined);
+  const [demoMode, setDemoMode] = useState(false);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
   useEffect(() => {
     if (!configured) return;
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      setSession(s);
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (!configured)
-    return <div className="min-h-screen bg-slate-900 text-slate-200 flex items-center justify-center p-6 text-sm text-center">Configuration manquante : renseigne VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY (fichier .env, voir README).</div>;
+  if (!configured) return <DemoApp />;
   if (session === undefined) return <div className="min-h-screen bg-slate-900" />;
-  return session ? <Main session={session} key={session.user.id} /> : <Login />;
+  if (demoMode) return <DemoApp />;
+  if (passwordRecovery && session) return <PasswordRecovery onComplete={() => setPasswordRecovery(false)} />;
+  return session ? <Main session={session} key={session.user.id} /> : <Login onDemo={() => setDemoMode(true)} />;
 }

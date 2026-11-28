@@ -1,5 +1,5 @@
--- Supabase > SQL Editor > coller > Run
--- (Si tu as déjà lancé l'ancien schema.sql, supprime d'abord les anciennes tables : voir README)
+-- Schéma de première installation uniquement.
+-- Pour une base existante, appliquer les migrations sans supprimer les tables.
 
 create table profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -9,17 +9,21 @@ create table profiles (
   role text not null default 'agent' check (role in ('agent','manager','rh')),
   manager_id uuid references profiles(id),
   solde_conges numeric not null default 30,
-  solde_permissions numeric not null default 4
+  solde_permissions numeric not null default 4,
+  conges_consomme numeric not null default 0,
+  permissions_consomme numeric not null default 0
 );
 
 create table leave_types (
   id serial primary key,
   libelle text not null unique,
-  deduit text check (deduit in ('conges','permissions'))
+  deduit text check (deduit in ('conges','permissions')),
+  justificatif_obligatoire boolean not null default false
 );
-insert into leave_types (libelle, deduit) values
-  ('Congé Payé','conges'), ('Permission Exceptionnelle','permissions'),
-  ('Maladie / Médical',null), ('Congé Sans Solde',null), ('Formation',null);
+insert into leave_types (libelle, deduit, justificatif_obligatoire) values
+  ('Congé annuel','conges',false), ('Permission','permissions',false),
+  ('Maladie',null,true), ('Maternité',null,true),
+  ('Paternité',null,true), ('Télétravail',null,false);
 
 create table leave_requests (
   id serial primary key,
@@ -27,9 +31,9 @@ create table leave_requests (
   type_id int not null references leave_types(id),
   date_debut date not null,
   date_fin date not null check (date_fin >= date_debut),
-  motif text not null,
+  motif text,
   justificatif_path text,
-  statut text not null default 'en_attente' check (statut in ('en_attente','valide','rejete')),
+  statut text not null default 'en_attente' check (statut in ('en_attente','valide','rejete','annule')),
   etape text not null default 'manager' check (etape in ('manager','rh','termine')),
   manager_visa_at timestamptz,
   rh_visa_at timestamptz,
@@ -64,8 +68,12 @@ begin
   if new.statut = 'valide' and old.statut <> 'valide' then
     select deduit into d from leave_types where id = new.type_id;
     n := new.date_fin - new.date_debut + 1;
-    if d = 'conges' then update profiles set solde_conges = solde_conges - n where id = new.agent_id;
-    elsif d = 'permissions' then update profiles set solde_permissions = solde_permissions - n where id = new.agent_id;
+    if d = 'conges' then update profiles
+      set solde_conges = solde_conges - n, conges_consomme = conges_consomme + n
+      where id = new.agent_id;
+    elsif d = 'permissions' then update profiles
+      set solde_permissions = solde_permissions - n, permissions_consomme = permissions_consomme + n
+      where id = new.agent_id;
     end if;
   end if;
   return new;
@@ -103,10 +111,25 @@ create policy "manager traite l'étape N+1" on leave_requests for update
   using (etape = 'manager' and est_chef_de(agent_id) and agent_id <> auth.uid());
 create policy "RH traite l'étape RH" on leave_requests for update
   using (etape = 'rh' and my_role() = 'rh');
+create policy "agent annule sa demande" on leave_requests for update
+  using (agent_id = auth.uid() and statut = 'en_attente')
+  with check (agent_id = auth.uid() and statut = 'annule');
 
-insert into storage.buckets (id, name, public) values ('justificatifs','justificatifs',false);
+insert into storage.buckets (id, name, public) values ('justificatifs','justificatifs',false)
+  on conflict (id) do nothing;
 create policy "upload dans son dossier" on storage.objects for insert to authenticated
   with check (bucket_id = 'justificatifs' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "lecture: soi, manager, RH" on storage.objects for select to authenticated
   using (bucket_id = 'justificatifs' and
     ((storage.foldername(name))[1] = auth.uid()::text or my_role() in ('manager','rh')));
+
+-- Recrée les profils des comptes déjà inscrits
+insert into profiles (id, nom, service)
+select id, coalesce(raw_user_meta_data->>'nom', email), raw_user_meta_data->>'service'
+from auth.users on conflict (id) do nothing;
+
+notify pgrst, 'reload schema';git add .
+git commit -m "nouvelles fonctionnalités"
+git pushgit add .
+git commit -m "nouvelles fonctionnalités"
+git push
