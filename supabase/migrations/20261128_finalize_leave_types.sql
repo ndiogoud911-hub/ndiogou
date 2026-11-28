@@ -86,4 +86,14 @@ begin
 end;
 $$;
 
+drop policy if exists "lecture: soi, manager, RH" on storage.objects;
+drop policy if exists "justificatifs visibles par manager et RH" on storage.objects;
+drop policy if exists "justificatifs réservés au RH" on storage.objects;
+create policy "justificatifs réservés au RH" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'justificatifs'
+    and public.my_role() = 'rh'
+  );
+
 notify pgrst, 'reload schema';

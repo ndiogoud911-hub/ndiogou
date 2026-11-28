@@ -309,6 +309,7 @@ function Main({ session }) {
     update(r.id, { statut: 'annule', etape: 'termine' }, 'Demande annulée.');
   };
   const openFile = async (path) => {
+    if (role !== 'rh') return showToast('Les justificatifs sont réservés au RH.', 'error');
     const { data, error } = await supabase.storage.from('justificatifs').createSignedUrl(path, 60);
     if (error) return showToast(error.message, 'error');
     window.open(data.signedUrl, '_blank');
@@ -561,9 +562,9 @@ function Main({ session }) {
                       <div><span className="text-slate-500 block">Période :</span><span className="font-medium text-slate-200">{r.heure_debut ? `${fr(r.date_debut)} · ${r.heure_debut.slice(0, 5)}–${r.heure_fin.slice(0, 5)}` : `Du ${fr(r.date_debut)} au ${fr(r.date_fin)} (${days(r)} jour(s) ouvrés)`}</span></div>
                       <div>
                         <span className="text-slate-500 block">Justificatif :</span>
-                        {r.justificatif_path && !isAgent
+                        {r.justificatif_path && role === 'rh'
                           ? <button onClick={() => openFile(r.justificatif_path)} className="text-indigo-400 hover:underline flex items-center gap-1 font-medium"><FileText className="w-3.5 h-3.5" />Ouvrir le fichier</button>
-                          : <span className="text-slate-500 italic">{isAgent ? 'Confidentiel' : 'Aucun fichier'}</span>}
+                          : <span className="text-slate-500 italic">Confidentiel</span>}
                       </div>
                     </div>
                   </div>
@@ -601,7 +602,7 @@ function Main({ session }) {
                       <div className="bg-slate-900/60 p-4 rounded-xl space-y-2 text-xs">
                         <div className="flex justify-between"><span className="text-slate-400">Type :</span><span className="font-semibold text-white">{r.type?.libelle}</span></div>
                         <div className="flex justify-between"><span className="text-slate-400">Période :</span><span className="font-semibold text-indigo-300">Du {fr(r.date_debut)} au {fr(r.date_fin)} ({days(r)} jours)</span></div>
-                        {r.justificatif_path && <button onClick={() => openFile(r.justificatif_path)} className="text-indigo-400 hover:underline flex items-center gap-1 font-medium"><FileText className="w-3.5 h-3.5" />Voir le justificatif</button>}
+                        {r.justificatif_path && role === 'rh' && <button onClick={() => openFile(r.justificatif_path)} className="text-indigo-400 hover:underline flex items-center gap-1 font-medium"><FileText className="w-3.5 h-3.5" />Voir le justificatif</button>}
                       </div>
                       <div className="flex justify-end gap-3 pt-2">
                         <button onClick={() => reject(r)} className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5"><X className="w-4 h-4" />Rejeter la demande</button>

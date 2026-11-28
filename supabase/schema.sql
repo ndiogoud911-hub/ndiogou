@@ -119,9 +119,8 @@ insert into storage.buckets (id, name, public) values ('justificatifs','justific
   on conflict (id) do nothing;
 create policy "upload dans son dossier" on storage.objects for insert to authenticated
   with check (bucket_id = 'justificatifs' and (storage.foldername(name))[1] = auth.uid()::text);
-create policy "lecture: soi, manager, RH" on storage.objects for select to authenticated
-  using (bucket_id = 'justificatifs' and
-    ((storage.foldername(name))[1] = auth.uid()::text or my_role() in ('manager','rh')));
+create policy "lecture: RH uniquement" on storage.objects for select to authenticated
+  using (bucket_id = 'justificatifs' and my_role() = 'rh');
 
 -- Recrée les profils des comptes déjà inscrits
 insert into profiles (id, nom, service)
